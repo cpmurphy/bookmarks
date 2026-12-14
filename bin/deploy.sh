@@ -16,8 +16,11 @@ SCRIPT_DIR=$(dirname "$0")
 . "${SCRIPT_DIR}"/../config/deploy_env.sh
 
 
+# keep the master key out of the trace output
+set +x
 RAILS_MASTER_KEY=$(cat "${SCRIPT_DIR}"/../config/master.key)
 export RAILS_MASTER_KEY
+set -x
 
 rake
 bin/rails db:test:prepare test:system
@@ -38,6 +41,8 @@ scp "${APP_NAME}".tar.bz2 "${DEPLOY_USER}"@"${DEPLOY_HOST}":"${DEPLOY_DIR}"/"${A
 
 # run a script on the server to deploy the new version
 # ensure that we don't keep running if any of the commands fail
+set +x
+echo "+ ssh ${DEPLOY_USER}@${DEPLOY_HOST} (deploy script)"
 ssh "${DEPLOY_USER}"@"${DEPLOY_HOST}" \
   "RAILS_MASTER_KEY=$RAILS_MASTER_KEY" \
   "DEPLOY_DIR=${DEPLOY_DIR}" \
@@ -54,6 +59,8 @@ bunzip2 -f "${APP_NAME}".tar.bz2
 podman load -i "${APP_NAME}".tar
 # run the new image, replacing any existing "${APP_NAME}" container
 # listens to port 3001 on the host
+set +x
+echo "+ podman run -d --replace --name ${APP_NAME} ..."
 podman run -d --replace --name "${APP_NAME}" -p 127.0.0.1:3001:3000 \
   -e RACK_ENV=production \
   --restart=unless-stopped \
@@ -64,6 +71,7 @@ podman run -d --replace --name "${APP_NAME}" -p 127.0.0.1:3001:3000 \
  --log-driver json-file \
  --log-opt max-size=10m \
  --log-opt max-file=3 "${APP_NAME}"
+set -x
 rm "${APP_NAME}".tar
 # prune any unused images
 podman system prune -f
