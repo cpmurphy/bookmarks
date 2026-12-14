@@ -1,5 +1,39 @@
 require "test_helper"
 
+# Chrome 158+ rejects the "*" origin that Capybara 3.40.0 passes to
+# Storage.clearDataForOrigin in ChromeDriver#reset!, so every system test
+# errors with "invalid argument: * is not a valid URL". This backports the
+# upstream fix (teamcapybara/capybara#2865): fall back to clearing all cookies
+# plus local storage of the page being reset. Remove once Capybara > 3.40.0.
+if Gem::Version.new(Capybara::VERSION) <= Gem::Version.new("3.40.0")
+  require "capybara/selenium/driver"
+  require "capybara/selenium/driver_specializations/chrome_driver"
+
+  module ChromeDriverWildcardOriginFix
+    def reset!
+      url = current_url rescue nil
+      @origin_before_reset = (URI(url).then { |u| "#{u.scheme}://#{u.host}:#{u.port}" } if url&.start_with?("http"))
+      super
+    ensure
+      @origin_before_reset = nil
+    end
+
+    private
+
+    def execute_cdp(cmd, params = {})
+      super
+    rescue Selenium::WebDriver::Error::InvalidArgumentError
+      raise unless cmd == "Storage.clearDataForOrigin" && params[:origin] == "*"
+
+      super("Network.clearBrowserCookies")
+      if @origin_before_reset && params[:storageTypes].to_s.include?("local_storage")
+        super("Storage.clearDataForOrigin", origin: @origin_before_reset, storageTypes: "local_storage")
+      end
+    end
+  end
+  Capybara::Selenium::Driver::ChromeDriver.prepend(ChromeDriverWildcardOriginFix)
+end
+
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   # Use a shorter timeout but not too short
   Capybara.default_max_wait_time = 10
