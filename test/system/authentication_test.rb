@@ -34,8 +34,10 @@ class AuthenticationTest < ApplicationSystemTestCase
 
     assert_current_path user_bookmarks_path(@user.username)
 
-    # Sign out
+    # Sign out, and wait for it to complete before navigating away
     click_on "Sign out"
+
+    assert_text "Signed out successfully"
 
     # Try to access private bookmarks
     visit user_bookmarks_path(@user.username)
